@@ -39,7 +39,7 @@ static BOOL wndproc_forward_child_input(UINT msg, WPARAM wparam, int x, int y)
     POINT pt = { x, y };
     real_MapWindowPoints(g_ddraw.hwnd, dlg, &pt, 1);
 
-    HWND target = fake_ChildWindowFromPointEx(dlg, pt, CWP_SKIPINVISIBLE | CWP_SKIPDISABLED);
+    HWND target = real_ChildWindowFromPointEx(dlg, pt, CWP_SKIPINVISIBLE | CWP_SKIPDISABLED);
 
     if (!target || target == dlg)
         return FALSE;
