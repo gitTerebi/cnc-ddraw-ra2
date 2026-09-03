@@ -1000,8 +1000,8 @@ LRESULT CALLBACK fake_WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam
             }
             else
             {
-                x = (DWORD)((x - g_ddraw.render.viewport.x) * g_ddraw.mouse.unscale_x);
-                y = (DWORD)((y - g_ddraw.render.viewport.y) * g_ddraw.mouse.unscale_y);
+                x = (DWORD)roundf((x - g_ddraw.render.viewport.x) * g_ddraw.mouse.unscale_x);
+                y = (DWORD)roundf((y - g_ddraw.render.viewport.y) * g_ddraw.mouse.unscale_y);
             }
 
             x = min(x, g_ddraw.width - 1);
@@ -1107,8 +1107,8 @@ LRESULT CALLBACK fake_WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam
                 }
                 else
                 {
-                    x = (DWORD)((x - g_ddraw.render.viewport.x) * g_ddraw.mouse.unscale_x);
-                    y = (DWORD)((y - g_ddraw.render.viewport.y) * g_ddraw.mouse.unscale_y);
+                    x = (DWORD)roundf((x - g_ddraw.render.viewport.x) * g_ddraw.mouse.unscale_x);
+                    y = (DWORD)roundf((y - g_ddraw.render.viewport.y) * g_ddraw.mouse.unscale_y);
                 }
 
                 x = min(x, g_ddraw.width - 1);

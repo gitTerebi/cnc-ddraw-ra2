@@ -722,8 +722,8 @@ void HandleMessage(LPMSG lpMsg, HWND hWnd, UINT wMsgFilterMin, UINT wMsgFilterMa
                 }
                 else
                 {
-                    x = (DWORD)((x - g_ddraw.render.viewport.x) * g_ddraw.mouse.unscale_x);
-                    y = (DWORD)((y - g_ddraw.render.viewport.y) * g_ddraw.mouse.unscale_y);
+                    x = (DWORD)roundf((x - g_ddraw.render.viewport.x) * g_ddraw.mouse.unscale_x);
+                    y = (DWORD)roundf((y - g_ddraw.render.viewport.y) * g_ddraw.mouse.unscale_y);
                 }
 
                 InterlockedExchange((LONG*)&g_ddraw.cursor.x, x);
