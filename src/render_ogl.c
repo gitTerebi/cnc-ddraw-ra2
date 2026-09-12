@@ -22,6 +22,7 @@ typedef struct FRAMETRACE
     LONGLONG locked;
     LONG count;
     LONGLONG update_qpc;
+    int uploaded;
 } FRAMETRACE;
 
 static FRAMETRACE g_ft;
@@ -60,7 +61,7 @@ static void ft_open()
     fprintf(
         g_ft.file,
         "# qpc_freq=%lld maxfps=%d vsync=%d minfps=%d display_hz=%lu\n"
-        "frame,start,locked,swapped,update_count,update_qpc,dwm_refresh,dwm_vblank,dwm_period,dwm_frames_displayed\n",
+        "frame,start,locked,swapped,update_count,update_qpc,dwm_refresh,dwm_vblank,dwm_period,dwm_frames_displayed,uploaded\n",
         freq.QuadPart,
         g_config.maxfps,
         g_config.vsync,
@@ -78,7 +79,7 @@ static void ft_write(LONGLONG swapped)
 
     fprintf(
         g_ft.file,
-        "%lu,%lld,%lld,%lld,%ld,%lld,%llu,%llu,%llu,%llu\n",
+        "%lu,%lld,%lld,%lld,%ld,%lld,%llu,%llu,%llu,%llu,%d\n",
         g_ft.frame++,
         g_ft.start,
         g_ft.locked,
@@ -88,7 +89,8 @@ static void ft_write(LONGLONG swapped)
         info.cRefresh,
         info.qpcVBlank,
         info.qpcRefreshPeriod,
-        info.cFramesDisplayed);
+        info.cFramesDisplayed,
+        g_ft.uploaded);
 
     if (g_ft.frame % 600 == 0)
         fflush(g_ft.file);
@@ -1291,7 +1293,10 @@ static void ogl_render()
         fpsl_frame_start();
 
         if (g_ft.file)
+        {
             g_ft.start = ft_now();
+            g_ft.uploaded = 0;
+        }
 
         EnterCriticalSection(&g_ddraw.cs);
 
@@ -1350,6 +1355,8 @@ static void ogl_render()
 
             if (InterlockedExchange(&g_ddraw.render.surface_updated, FALSE) || g_config.minfps == -2)
             {
+                g_ft.uploaded = 1;
+
                 if (++tex_index >= TEXTURE_COUNT)
                     tex_index = 0;
 
