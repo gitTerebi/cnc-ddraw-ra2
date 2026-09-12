@@ -1303,8 +1303,11 @@ static void ogl_render()
         if (g_ft.file)
         {
             g_ft.locked = ft_now();
-            g_ft.count = g_ddraw.render.update_count;
-            g_ft.update_qpc = g_ddraw.render.update_qpc;
+            do
+            {
+                g_ft.count = g_ddraw.render.update_count;
+                g_ft.update_qpc = g_ddraw.render.update_qpc;
+            } while (g_ft.count != g_ddraw.render.update_count || g_ft.update_qpc != g_ddraw.render.update_qpc);
         }
 
         if (g_ddraw.primary && 

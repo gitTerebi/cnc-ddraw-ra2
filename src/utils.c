@@ -1009,33 +1009,42 @@ static LRESULT CALLBACK util_passthrough_proc(HWND hwnd, UINT msg, WPARAM wparam
     return CallWindowProcA(prev, hwnd, msg, wparam, lparam);
 }
 
+static BOOL util_subclass_passthrough(HWND hwnd)
+{
+    if (GetPropA(hwnd, CCD_PREV_PROC))
+        return FALSE;
+
+    WNDPROC current = (WNDPROC)real_GetWindowLongA(hwnd, GWL_WNDPROC);
+
+    if (!current || !SetPropA(hwnd, CCD_PREV_PROC, (HANDLE)current))
+        return FALSE;
+
+    WNDPROC prev = (WNDPROC)real_SetWindowLongA(hwnd, GWL_WNDPROC, (LONG)util_passthrough_proc);
+
+    if (!prev)
+    {
+        RemovePropA(hwnd, CCD_PREV_PROC);
+        return FALSE;
+    }
+
+    if (prev != current)
+        SetPropA(hwnd, CCD_PREV_PROC, (HANDLE)prev);
+
+    return TRUE;
+}
+
 static void util_remap_child_input(HWND hwnd)
 {
     if (!g_ddraw.input_child_next)
         g_ddraw.input_child_next = hwnd;
 
-    if (GetPropA(hwnd, CCD_PREV_PROC))
-        return;
-
-    WNDPROC prev = (WNDPROC)real_SetWindowLongA(hwnd, GWL_WNDPROC, (LONG)util_passthrough_proc);
-
-    if (prev)
-    {
-        SetPropA(hwnd, CCD_PREV_PROC, (HANDLE)prev);
+    if (util_subclass_passthrough(hwnd))
         g_ddraw.input_child = hwnd;
-    }
 }
 
 static BOOL CALLBACK util_disable_grandchild_hittest(HWND hwnd, LPARAM lparam)
 {
-    if (GetPropA(hwnd, CCD_PREV_PROC))
-        return TRUE;
-
-    WNDPROC prev = (WNDPROC)real_SetWindowLongA(hwnd, GWL_WNDPROC, (LONG)util_passthrough_proc);
-
-    if (prev)
-        SetPropA(hwnd, CCD_PREV_PROC, (HANDLE)prev);
-
+    util_subclass_passthrough(hwnd);
     return TRUE;
 }
 

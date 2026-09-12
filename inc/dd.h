@@ -4,6 +4,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include "ddraw.h"
+#include "config.h"
 
 #ifdef __GNUC__
 #define __try
@@ -200,10 +201,13 @@ typedef struct CNCDDRAW
 
 static inline void dd_mark_surface_updated(void)
 {
-    LARGE_INTEGER now;
-    QueryPerformanceCounter(&now);
-    g_ddraw.render.update_qpc = now.QuadPart;
-    InterlockedIncrement(&g_ddraw.render.update_count);
+    if (g_config.frametrace)
+    {
+        LARGE_INTEGER now;
+        QueryPerformanceCounter(&now);
+        g_ddraw.render.update_qpc = now.QuadPart;
+        InterlockedIncrement(&g_ddraw.render.update_count);
+    }
     InterlockedExchange(&g_ddraw.render.surface_updated, TRUE);
 }
 
