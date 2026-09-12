@@ -446,7 +446,7 @@ HRESULT dds_Blt(
 
     if ((This->caps & DDSCAPS_PRIMARYSURFACE) && g_ddraw.ref && g_ddraw.render.run)
     {
-        InterlockedExchange(&g_ddraw.render.surface_updated, TRUE);
+        dd_mark_surface_updated();
         InterlockedExchange(&g_ddraw.render.screen_updated, TRUE);
 
         if (!(This->flags & DDSD_BACKBUFFERCOUNT) || This->last_flip_tick + FLIP_REDRAW_TIMEOUT < timeGetTime())
@@ -685,7 +685,7 @@ HRESULT dds_BltFast(
 
     if ((This->caps & DDSCAPS_PRIMARYSURFACE) && g_ddraw.ref && g_ddraw.render.run)
     {
-        InterlockedExchange(&g_ddraw.render.surface_updated, TRUE);
+        dd_mark_surface_updated();
         InterlockedExchange(&g_ddraw.render.screen_updated, TRUE);
 
         DWORD time = timeGetTime();
@@ -843,7 +843,7 @@ HRESULT dds_Flip(IDirectDrawSurfaceImpl* This, IDirectDrawSurfaceImpl* lpDDSurfa
     {
         This->last_flip_tick = timeGetTime();
 
-        InterlockedExchange(&g_ddraw.render.surface_updated, TRUE);
+        dd_mark_surface_updated();
         InterlockedExchange(&g_ddraw.render.screen_updated, TRUE);
         ReleaseSemaphore(g_ddraw.render.sem, 1, NULL);
         SwitchToThread();
@@ -1052,7 +1052,7 @@ HRESULT dds_ReleaseDC(IDirectDrawSurfaceImpl* This, HDC hDC)
 {
     if ((This->caps & DDSCAPS_PRIMARYSURFACE) && g_ddraw.ref && g_ddraw.render.run)
     {
-        InterlockedExchange(&g_ddraw.render.surface_updated, TRUE);
+        dd_mark_surface_updated();
         InterlockedExchange(&g_ddraw.render.screen_updated, TRUE);
 
         DWORD time = timeGetTime();
@@ -1238,7 +1238,7 @@ HRESULT dds_Unlock(IDirectDrawSurfaceImpl* This, LPRECT lpRect)
 
     if ((This->caps & DDSCAPS_PRIMARYSURFACE) && g_ddraw.ref && g_ddraw.render.run)
     {
-        InterlockedExchange(&g_ddraw.render.surface_updated, TRUE);
+        dd_mark_surface_updated();
         InterlockedExchange(&g_ddraw.render.screen_updated, TRUE);
 
         DWORD time = timeGetTime();

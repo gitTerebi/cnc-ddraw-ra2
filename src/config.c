@@ -48,6 +48,7 @@ void cfg_load()
     GET_INT(g_config.window_rect.top, "posY", -32000);
     GET_STRING("renderer", "auto", g_config.renderer, sizeof(g_config.renderer));
     GET_BOOL(g_config.devmode, "devmode", FALSE);
+    GET_BOOL(g_config.frametrace, "frametrace", FALSE);
     GET_BOOL(g_config.border, "border", TRUE);
     GET_INT(g_config.save_settings, "savesettings", 1);
     GET_BOOL(g_config.resizable, "resizable", TRUE);

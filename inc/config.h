@@ -36,6 +36,7 @@ typedef struct CNCDDRAWCONFIG
     char shader[MAX_PATH];
     char renderer[256];
     BOOL devmode;
+    BOOL frametrace;
     BOOL border;
     int save_settings;
     BOOL resizable;

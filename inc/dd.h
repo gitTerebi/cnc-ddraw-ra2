@@ -127,6 +127,8 @@ typedef struct CNCDDRAW
 
         LONG palette_updated;
         LONG surface_updated;
+        LONG update_count;
+        LONGLONG update_qpc;
         LONG clear_screen;
         LONG screen_updated;
 
@@ -195,5 +197,14 @@ typedef struct CNCDDRAW
         BOOL enabled;
     } zoom;
 } CNCDDRAW;
+
+static inline void dd_mark_surface_updated(void)
+{
+    LARGE_INTEGER now;
+    QueryPerformanceCounter(&now);
+    g_ddraw.render.update_qpc = now.QuadPart;
+    InterlockedIncrement(&g_ddraw.render.update_count);
+    InterlockedExchange(&g_ddraw.render.surface_updated, TRUE);
+}
 
 #endif

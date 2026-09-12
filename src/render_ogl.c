@@ -1,5 +1,6 @@
 #include <windows.h>
 #include <stdio.h>
+#include <dwmapi.h>
 #include "config.h"
 #include "fps_limiter.h"
 #include "opengl_utils.h"
@@ -11,6 +12,87 @@
 #include "utils.h"
 #include "debug.h"
 
+
+typedef struct FRAMETRACE
+{
+    FILE* file;
+    HRESULT (WINAPI* get_timing)(HWND, DWM_TIMING_INFO*);
+    unsigned long frame;
+    LONGLONG start;
+    LONGLONG locked;
+    LONG count;
+    LONGLONG update_qpc;
+} FRAMETRACE;
+
+static FRAMETRACE g_ft;
+
+static LONGLONG ft_now()
+{
+    LARGE_INTEGER now;
+    QueryPerformanceCounter(&now);
+    return now.QuadPart;
+}
+
+static void ft_open()
+{
+    if (!g_config.frametrace || g_ft.file)
+        return;
+
+    char path[MAX_PATH];
+    _snprintf(path, sizeof(path) - 1, "%sframetrace.csv", g_config.game_path);
+    path[sizeof(path) - 1] = '\0';
+
+    g_ft.file = fopen(path, "w");
+    if (!g_ft.file)
+        return;
+
+    setvbuf(g_ft.file, NULL, _IOFBF, 1 << 20);
+
+    HMODULE dwm = GetModuleHandleA("dwmapi.dll");
+    if (!dwm)
+        dwm = LoadLibraryA("dwmapi.dll");
+    if (dwm)
+        g_ft.get_timing = (void*)GetProcAddress(dwm, "DwmGetCompositionTimingInfo");
+
+    LARGE_INTEGER freq;
+    QueryPerformanceFrequency(&freq);
+
+    fprintf(
+        g_ft.file,
+        "# qpc_freq=%lld maxfps=%d vsync=%d minfps=%d display_hz=%lu\n"
+        "frame,start,locked,swapped,update_count,update_qpc,dwm_refresh,dwm_vblank,dwm_period,dwm_frames_displayed\n",
+        freq.QuadPart,
+        g_config.maxfps,
+        g_config.vsync,
+        g_config.minfps,
+        g_ddraw.mode.dmDisplayFrequency);
+}
+
+static void ft_write(LONGLONG swapped)
+{
+    DWM_TIMING_INFO info = { 0 };
+    info.cbSize = sizeof(info);
+
+    if (!g_ft.get_timing || FAILED(g_ft.get_timing(NULL, &info)))
+        memset(&info, 0, sizeof(info));
+
+    fprintf(
+        g_ft.file,
+        "%lu,%lld,%lld,%lld,%ld,%lld,%llu,%llu,%llu,%llu\n",
+        g_ft.frame++,
+        g_ft.start,
+        g_ft.locked,
+        swapped,
+        g_ft.count,
+        g_ft.update_qpc,
+        info.cRefresh,
+        info.qpcVBlank,
+        info.qpcRefreshPeriod,
+        info.cFramesDisplayed);
+
+    if (g_ft.frame % 600 == 0)
+        fflush(g_ft.file);
+}
 
 static HGLRC ogl_create_core_context(HDC hdc);
 static void ogl_build_programs();
@@ -1189,6 +1271,8 @@ static void ogl_render()
 
     DWORD timeout = g_config.minfps > 0 ? g_ddraw.minfps_tick_len : INFINITE;
 
+    ft_open();
+
     while (g_ogl.use_opengl && g_ddraw.render.run &&
         (g_config.minfps < 0 || WaitForSingleObject(g_ddraw.render.sem, timeout) != WAIT_FAILED) &&
         g_ddraw.render.run)
@@ -1206,7 +1290,17 @@ static void ogl_render()
 
         fpsl_frame_start();
 
+        if (g_ft.file)
+            g_ft.start = ft_now();
+
         EnterCriticalSection(&g_ddraw.cs);
+
+        if (g_ft.file)
+        {
+            g_ft.locked = ft_now();
+            g_ft.count = g_ddraw.render.update_count;
+            g_ft.update_qpc = g_ddraw.render.update_qpc;
+        }
 
         if (g_ddraw.primary && 
             g_ddraw.primary->bpp == g_ddraw.bpp &&
@@ -1598,6 +1692,9 @@ static void ogl_render()
             glClear(GL_COLOR_BUFFER_BIT);
 
         SwapBuffers(g_ogl.hdc);
+
+        if (g_ft.file)
+            ft_write(ft_now());
 
         /* Force redraw for GDI games (ClueFinders) */
         if (!g_ddraw.primary)

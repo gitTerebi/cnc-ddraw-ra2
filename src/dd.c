@@ -1343,7 +1343,7 @@ HRESULT dd_SetDisplayMode(DWORD dwWidth, DWORD dwHeight, DWORD dwBPP, DWORD dwFl
     if (g_ddraw.render.thread == NULL)
     {
         InterlockedExchange(&g_ddraw.render.palette_updated, TRUE);
-        InterlockedExchange(&g_ddraw.render.surface_updated, TRUE);
+        dd_mark_surface_updated();
         ReleaseSemaphore(g_ddraw.render.sem, 1, NULL);
 
         DWORD tid;
