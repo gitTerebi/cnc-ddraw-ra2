@@ -32,28 +32,40 @@ if (-not (Test-Path "$GameDir\spawn.ini")) { throw "spawn.ini is missing. Start 
 
 $camTrace = Join-Path $GameDir 'camtrace.csv'
 $frameTrace = Join-Path $GameDir 'frametrace.csv'
+$speedLog = Join-Path $GameDir 'campaignspeed.log'
 Remove-Item $camTrace, $frameTrace -ErrorAction SilentlyContinue
+$logStart = if (Test-Path $speedLog) { (Get-Item $speedLog).Length } else { 0 }
+
+function MapStarted {
+    if (-not (Test-Path $speedLog)) { return $false }
+    $stream = [System.IO.File]::Open($speedLog, 'Open', 'Read', 'ReadWrite')
+    try {
+        if ($stream.Length -le $logStart) { return $false }
+        $stream.Position = $logStart
+        return (New-Object System.IO.StreamReader($stream)).ReadToEnd() -match 'game mode \d'
+    } finally { $stream.Dispose() }
+}
 
 Start-Process -FilePath "$GameDir\Syringe.exe" -ArgumentList '"gamemd.exe" -SPAWN -CD -SPEEDCONTROL -LOG' -WorkingDirectory $GameDir | Out-Null
 
 $game = $null
+$started = $false
 $deadline = (Get-Date).AddSeconds($LoadTimeoutSeconds)
 while ((Get-Date) -lt $deadline) {
     $game = Get-Process gamemd -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($game -and (Test-Path $camTrace) -and (Select-String -Path $camTrace -Pattern '^1,' -Quiet)) { break }
-    Start-Sleep -Milliseconds 500
+    if ($game -and (MapStarted)) { $started = $true; break }
+    Start-Sleep -Milliseconds 100
 }
 if (-not $game) { throw "gamemd.exe did not start." }
-if (-not (Select-String -Path $camTrace -Pattern '^1,' -Quiet -ErrorAction SilentlyContinue)) { throw "The map did not load within $LoadTimeoutSeconds s." }
+if (-not $started) { throw "The map did not load within $LoadTimeoutSeconds s." }
 
-Start-Sleep -Seconds 4
 Write-Host "Map loaded. Scrolling now; keep the game window in front."
 
 $pressed = $null
 function Release { if ($script:pressed) { [ScrollKeys]::Key($script:pressed, $false); $script:pressed = $null } }
 
 try {
-    foreach ($k in 'D', 'S', 'A', 'W', 'D', 'A') {
+    foreach ($k in 'D', 'A', 'D', 'A') {
         $end = (Get-Date).AddSeconds($HoldSeconds)
         while ((Get-Date) -lt $end) {
             if ($game.HasExited) { throw "The game closed during the test." }
@@ -61,6 +73,8 @@ try {
                 if ($pressed -ne $k) { Release; [ScrollKeys]::Key($k, $true); $pressed = $k }
             } else {
                 Release
+                $game.Refresh()
+                if ($game.MainWindowHandle -ne [IntPtr]::Zero) { [void][ScrollKeys]::SetForegroundWindow($game.MainWindowHandle) }
             }
             Start-Sleep -Milliseconds 20
         }
