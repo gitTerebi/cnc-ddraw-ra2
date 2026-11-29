@@ -11,6 +11,7 @@
 #include "render_ogl.h"
 #include "utils.h"
 #include "debug.h"
+#include "hook.h"
 
 
 typedef struct FRAMETRACE
@@ -1440,6 +1441,28 @@ static void ogl_render()
         }
 
         LeaveCriticalSection(&g_ddraw.cs);
+
+        static int (__cdecl *present_slot)(LONGLONG);
+        static DWORD slot_lookup;
+
+        if (!present_slot && timeGetTime() - slot_lookup > 1000)
+        {
+            slot_lookup = timeGetTime();
+            HMODULE scroll = GetModuleHandleA("WasdScroll.dll");
+            if (scroll)
+                present_slot = (int (__cdecl *)(LONGLONG))real_GetProcAddress(scroll, "PresentSlot");
+        }
+
+        if (present_slot && !scale_changed && !g_ddraw.child_window_exists)
+        {
+            LARGE_INTEGER slot_now;
+            QueryPerformanceCounter(&slot_now);
+            if (!present_slot(slot_now.QuadPart))
+            {
+                fpsl_frame_end();
+                continue;
+            }
+        }
 
         if (g_ddraw.render.viewport.x != 0 || g_ddraw.render.viewport.y != 0)
         {
