@@ -1294,10 +1294,7 @@ static void ogl_render()
         fpsl_frame_start();
 
         if (g_ft.file)
-        {
             g_ft.start = ft_now();
-            g_ft.uploaded = 0;
-        }
 
         EnterCriticalSection(&g_ddraw.cs);
 
@@ -1727,7 +1724,10 @@ static void ogl_render()
         SwapBuffers(g_ogl.hdc);
 
         if (g_ft.file)
+        {
             ft_write(ft_now());
+            g_ft.uploaded = 0;
+        }
 
         /* Force redraw for GDI games (ClueFinders) */
         if (!g_ddraw.primary)
