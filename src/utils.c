@@ -1,4 +1,6 @@
 #include <windows.h>
+#include <windowsx.h>
+#include <stdlib.h>
 #include <intrin.h>
 #include <stdio.h>
 #include <stdarg.h>
@@ -15,6 +17,7 @@
 #include "config.h"
 #include "versionhelpers.h"
 #include "delay_imports.h"
+#include <commctrl.h>
 
 
 /*
@@ -963,9 +966,25 @@ BOOL CALLBACK util_enum_thread_wnd_proc(HWND hwnd, LPARAM lParam)
 
 #define CCD_PREV_PROC "ccd_prev_proc"
 
-static BOOL CALLBACK util_disable_grandchild_hittest(HWND hwnd, LPARAM lparam);
+static volatile LONG g_child_hittest;
 
-static LRESULT CALLBACK util_passthrough_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
+static struct
+{
+    HWND hwnd;
+    UINT message;
+    DWORD time;
+    POINT pt;
+} g_child_click;
+
+static BOOL util_is_trackbar(HWND hwnd)
+{
+    char name[32] = { 0 };
+    GetClassNameA(hwnd, name, sizeof(name) - 1);
+
+    return _stricmp(name, TRACKBAR_CLASSA) == 0;
+}
+
+static LRESULT CALLBACK util_child_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
 {
     WNDPROC prev = (WNDPROC)GetPropA(hwnd, CCD_PREV_PROC);
 
@@ -973,28 +992,21 @@ static LRESULT CALLBACK util_passthrough_proc(HWND hwnd, UINT msg, WPARAM wparam
         return DefWindowProcA(hwnd, msg, wparam, lparam);
 
     if (msg == WM_NCHITTEST)
-        return HTTRANSPARENT;
-
-    if (g_config.fixchilds == FIX_CHILDS_REMAP_INPUT &&
-        msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST &&
-        GetCapture() == hwnd &&
-        g_ddraw.render.viewport.width > 0 &&
-        g_ddraw.render.viewport.height > 0)
     {
-        POINT pt;
+        if (!InterlockedExchangeAdd(&g_child_hittest, 0))
+            return HTTRANSPARENT;
 
-        if (real_GetCursorPos(&pt) && real_ScreenToClient(g_ddraw.hwnd, &pt))
-        {
-            pt.x = (LONG)((pt.x - g_ddraw.render.viewport.x) *
-                ((float)g_ddraw.width / g_ddraw.render.viewport.width));
+        POINT pt = { GET_X_LPARAM(lparam), GET_Y_LPARAM(lparam) };
+        real_ScreenToClient(g_ddraw.hwnd, &pt);
+        lparam = MAKELPARAM(pt.x, pt.y);
+    }
 
-            pt.y = (LONG)((pt.y - g_ddraw.render.viewport.y) *
-                ((float)g_ddraw.height / g_ddraw.render.viewport.height));
-
-            real_MapWindowPoints(g_ddraw.hwnd, hwnd, &pt, 1);
-
-            lparam = MAKELPARAM(pt.x, pt.y);
-        }
+    if (msg == WM_WINDOWPOSCHANGED && !(((WINDOWPOS*)lparam)->flags & SWP_NOSIZE) && util_is_trackbar(hwnd))
+    {
+        LRESULT result = CallWindowProcA(prev, hwnd, msg, wparam, lparam);
+        SendMessageA(hwnd, TBM_SETPOS, TRUE, SendMessageA(hwnd, TBM_GETPOS, 0, 0));
+        InvalidateRect(hwnd, NULL, FALSE);
+        return result;
     }
 
     if (msg == WM_NCDESTROY)
@@ -1002,50 +1014,198 @@ static LRESULT CALLBACK util_passthrough_proc(HWND hwnd, UINT msg, WPARAM wparam
         real_SetWindowLongA(hwnd, GWL_WNDPROC, (LONG)prev);
         RemovePropA(hwnd, CCD_PREV_PROC);
 
-        if (g_ddraw.input_child == hwnd)
-            g_ddraw.input_child = NULL;
+        if (g_child_click.hwnd == hwnd)
+            g_child_click.hwnd = NULL;
     }
 
     return CallWindowProcA(prev, hwnd, msg, wparam, lparam);
 }
 
-static BOOL util_subclass_passthrough(HWND hwnd)
+static void util_subclass_child(HWND hwnd)
 {
     if (GetPropA(hwnd, CCD_PREV_PROC))
-        return FALSE;
+        return;
 
     WNDPROC current = (WNDPROC)real_GetWindowLongA(hwnd, GWL_WNDPROC);
 
     if (!current || !SetPropA(hwnd, CCD_PREV_PROC, (HANDLE)current))
-        return FALSE;
+        return;
 
-    WNDPROC prev = (WNDPROC)real_SetWindowLongA(hwnd, GWL_WNDPROC, (LONG)util_passthrough_proc);
+    WNDPROC prev = (WNDPROC)real_SetWindowLongA(hwnd, GWL_WNDPROC, (LONG)util_child_proc);
 
     if (!prev)
     {
         RemovePropA(hwnd, CCD_PREV_PROC);
-        return FALSE;
+        return;
     }
 
     if (prev != current)
         SetPropA(hwnd, CCD_PREV_PROC, (HANDLE)prev);
+}
 
+static BOOL CALLBACK util_subclass_child_enum(HWND hwnd, LPARAM lparam)
+{
+    util_subclass_child(hwnd);
     return TRUE;
 }
 
-static void util_remap_child_input(HWND hwnd)
+WNDPROC util_child_get_proc(HWND hwnd)
 {
-    if (!g_ddraw.input_child_next)
-        g_ddraw.input_child_next = hwnd;
+    if (g_config.fixchilds != FIX_CHILDS_REMAP_INPUT)
+        return NULL;
 
-    if (util_subclass_passthrough(hwnd))
-        g_ddraw.input_child = hwnd;
+    return (WNDPROC)GetPropA(hwnd, CCD_PREV_PROC);
 }
 
-static BOOL CALLBACK util_disable_grandchild_hittest(HWND hwnd, LPARAM lparam)
+WNDPROC util_child_set_proc(HWND hwnd, WNDPROC proc)
 {
-    util_subclass_passthrough(hwnd);
-    return TRUE;
+    WNDPROC prev = util_child_get_proc(hwnd);
+
+    if (prev && proc)
+        SetPropA(hwnd, CCD_PREV_PROC, (HANDLE)proc);
+
+    return prev;
+}
+
+HWND util_child_window_from_point(POINT pt)
+{
+    InterlockedIncrement(&g_child_hittest);
+    HWND hwnd = real_WindowFromPoint(pt);
+    InterlockedDecrement(&g_child_hittest);
+
+    return hwnd;
+}
+
+static BOOL util_is_game_child(HWND hwnd)
+{
+    return hwnd && hwnd != g_ddraw.hwnd && IsChild(g_ddraw.hwnd, hwnd);
+}
+
+static BOOL util_has_visible_child()
+{
+    for (HWND hwnd = GetWindow(g_ddraw.hwnd, GW_CHILD); hwnd; hwnd = GetWindow(hwnd, GW_HWNDNEXT))
+    {
+        if (IsWindowVisible(hwnd))
+            return TRUE;
+    }
+
+    return FALSE;
+}
+
+static BOOL util_is_button_down(UINT msg)
+{
+    switch (msg)
+    {
+    case WM_LBUTTONDOWN:
+    case WM_LBUTTONDBLCLK:
+    case WM_RBUTTONDOWN:
+    case WM_RBUTTONDBLCLK:
+    case WM_MBUTTONDOWN:
+    case WM_MBUTTONDBLCLK:
+    case WM_XBUTTONDOWN:
+    case WM_XBUTTONDBLCLK:
+        return TRUE;
+    }
+
+    return FALSE;
+}
+
+static UINT util_child_click(LPMSG msg, HWND target, POINT pt, UINT remove)
+{
+    UINT down = msg->message;
+
+    if (down == WM_LBUTTONDBLCLK || down == WM_RBUTTONDBLCLK || down == WM_MBUTTONDBLCLK || down == WM_XBUTTONDBLCLK)
+        down -= WM_LBUTTONDBLCLK - WM_LBUTTONDOWN;
+
+    BOOL dbl =
+        (GetClassLongA(target, GCL_STYLE) & CS_DBLCLKS) &&
+        g_child_click.hwnd == target &&
+        g_child_click.message == down &&
+        msg->time - g_child_click.time <= GetDoubleClickTime() &&
+        abs(pt.x - g_child_click.pt.x) <= real_GetSystemMetrics(SM_CXDOUBLECLK) / 2 &&
+        abs(pt.y - g_child_click.pt.y) <= real_GetSystemMetrics(SM_CYDOUBLECLK) / 2;
+
+    if (remove & PM_REMOVE)
+    {
+        g_child_click.hwnd = dbl ? NULL : target;
+        g_child_click.message = down;
+        g_child_click.time = msg->time;
+        g_child_click.pt = pt;
+    }
+
+    return dbl ? down + (WM_LBUTTONDBLCLK - WM_LBUTTONDOWN) : down;
+}
+
+void util_route_child_mouse(LPMSG msg, UINT remove)
+{
+    if (g_config.fixchilds != FIX_CHILDS_REMAP_INPUT ||
+        !g_ddraw.hwnd ||
+        !g_ddraw.width ||
+        g_ddraw.render.viewport.width <= 0 ||
+        g_ddraw.render.viewport.height <= 0 ||
+        (!g_mouse_locked && !g_config.devmode))
+    {
+        return;
+    }
+
+    if (msg->message < WM_MOUSEFIRST ||
+        msg->message > WM_MOUSELAST ||
+        msg->message == WM_MOUSEWHEEL ||
+        msg->message == WM_MOUSEHWHEEL)
+    {
+        return;
+    }
+
+    if (msg->hwnd != g_ddraw.hwnd && !util_is_game_child(msg->hwnd))
+        return;
+
+    POINT real = msg->pt;
+
+    if (!real_ScreenToClient(g_ddraw.hwnd, &real))
+        return;
+
+    POINT pt = {
+        (LONG)roundf((real.x - g_ddraw.render.viewport.x) * ((float)g_ddraw.width / g_ddraw.render.viewport.width)),
+        (LONG)roundf((real.y - g_ddraw.render.viewport.y) * ((float)g_ddraw.height / g_ddraw.render.viewport.height))
+    };
+
+    pt.x = max(0, min(pt.x, (LONG)g_ddraw.width - 1));
+    pt.y = max(0, min(pt.y, (LONG)g_ddraw.height - 1));
+
+    HWND target = GetCapture();
+
+    if (!target)
+    {
+        if (!util_has_visible_child())
+            return;
+
+        POINT screen = pt;
+        real_ClientToScreen(g_ddraw.hwnd, &screen);
+
+        target = util_child_window_from_point(screen);
+    }
+
+    if (!util_is_game_child(target))
+    {
+        if (msg->hwnd != g_ddraw.hwnd && (!target || target == g_ddraw.hwnd))
+        {
+            msg->hwnd = g_ddraw.hwnd;
+            msg->lParam = MAKELPARAM(real.x, real.y);
+        }
+
+        return;
+    }
+
+    InterlockedExchange((LONG*)&g_ddraw.cursor.x, pt.x);
+    InterlockedExchange((LONG*)&g_ddraw.cursor.y, pt.y);
+
+    if (util_is_button_down(msg->message))
+        msg->message = util_child_click(msg, target, pt, remove);
+
+    real_MapWindowPoints(g_ddraw.hwnd, target, &pt, 1);
+
+    msg->hwnd = target;
+    msg->lParam = MAKELPARAM(pt.x, pt.y);
 }
 
 static HHOOK g_child_input_hook;
@@ -1056,8 +1216,13 @@ static LRESULT CALLBACK util_child_cbt_proc(int code, WPARAM wparam, LPARAM lpar
     {
         CBT_CREATEWNDA* cbt = (CBT_CREATEWNDA*)lparam;
 
-        if (cbt && cbt->lpcs && cbt->lpcs->hwndParent == g_ddraw.hwnd)
-            util_remap_child_input((HWND)wparam);
+        if (cbt &&
+            cbt->lpcs &&
+            (cbt->lpcs->style & WS_CHILD) &&
+            (cbt->lpcs->hwndParent == g_ddraw.hwnd || util_is_game_child(cbt->lpcs->hwndParent)))
+        {
+            util_subclass_child((HWND)wparam);
+        }
     }
 
     return CallNextHookEx(g_child_input_hook, code, wparam, lparam);
@@ -1070,6 +1235,7 @@ void util_install_child_input_hook()
 
     g_child_input_hook = SetWindowsHookExA(WH_CBT, util_child_cbt_proc, NULL, g_ddraw.gui_thread_id);
 }
+
 
 int util_mouse_x_adjust()
 {
@@ -1109,7 +1275,7 @@ BOOL CALLBACK util_enum_child_proc(HWND hwnd, LPARAM lparam)
             return TRUE;
 
         if (g_config.fixchilds == FIX_CHILDS_REMAP_INPUT)
-            util_remap_child_input(hwnd);
+            util_subclass_child(hwnd);
 
         if (g_config.fixchilds == FIX_CHILDS_DETECT_HIDE ||
             g_config.fixchilds == FIX_CHILDS_DETECT_HIDE_NOSCALE ||
@@ -1144,7 +1310,7 @@ BOOL CALLBACK util_enum_child_proc(HWND hwnd, LPARAM lparam)
             }
 
             if (g_config.fixchilds == FIX_CHILDS_REMAP_INPUT)
-                EnumChildWindows(hwnd, util_disable_grandchild_hittest, 0);
+                EnumChildWindows(hwnd, util_subclass_child_enum, 0);
         }
         else if (!(exstyle & WS_EX_TRANSPARENT))
         {

@@ -280,53 +280,7 @@ HWND WINAPI fake_WindowFromPoint(POINT Point)
         return real_WindowFromPoint(Point);
 
     POINT pt = { Point.x, Point.y };
-    return real_ClientToScreen(g_ddraw.hwnd, &pt) ? real_WindowFromPoint(pt) : NULL;
-}
-
-HWND WINAPI fake_ChildWindowFromPoint(HWND hWndParent, POINT Point)
-{
-    HWND result = real_ChildWindowFromPoint(hWndParent, Point);
-
-    if (g_config.fixchilds == FIX_CHILDS_REMAP_INPUT &&
-        (!result || result == hWndParent) &&
-        g_ddraw.render.viewport.width > 0 &&
-        g_ddraw.render.viewport.height > 0)
-    {
-        POINT pt = Point;
-
-        pt.x = (LONG)(roundf(pt.x * ((float)g_ddraw.width / g_ddraw.render.viewport.width)));
-        pt.y = (LONG)(roundf(pt.y * ((float)g_ddraw.height / g_ddraw.render.viewport.height)));
-
-        HWND scaled = real_ChildWindowFromPoint(hWndParent, pt);
-
-        if (scaled && scaled != hWndParent)
-            result = scaled;
-    }
-
-    return result;
-}
-
-HWND WINAPI fake_ChildWindowFromPointEx(HWND hWndParent, POINT Point, UINT flags)
-{
-    HWND result = real_ChildWindowFromPointEx(hWndParent, Point, flags);
-
-    if (g_config.fixchilds == FIX_CHILDS_REMAP_INPUT &&
-        (!result || result == hWndParent) &&
-        g_ddraw.render.viewport.width > 0 &&
-        g_ddraw.render.viewport.height > 0)
-    {
-        POINT pt = Point;
-
-        pt.x = (LONG)(roundf(pt.x * ((float)g_ddraw.width / g_ddraw.render.viewport.width)));
-        pt.y = (LONG)(roundf(pt.y * ((float)g_ddraw.height / g_ddraw.render.viewport.height)));
-
-        HWND scaled = real_ChildWindowFromPointEx(hWndParent, pt, flags);
-
-        if (scaled && scaled != hWndParent)
-            result = scaled;
-    }
-
-    return result;
+    return real_ClientToScreen(g_ddraw.hwnd, &pt) ? util_child_window_from_point(pt) : NULL;
 }
 
 BOOL WINAPI fake_GetClipCursor(LPRECT lpRect)
@@ -510,6 +464,9 @@ LONG WINAPI fake_SetWindowLongA(HWND hWnd, int nIndex, LONG dwNewLong)
         }
     }
 
+    if (nIndex == GWL_WNDPROC && g_ddraw.ref && util_child_get_proc(hWnd))
+        return (LONG)util_child_set_proc(hWnd, (WNDPROC)dwNewLong);
+
     return real_SetWindowLongA(hWnd, nIndex, dwNewLong);
 }
 
@@ -532,6 +489,14 @@ LONG WINAPI fake_GetWindowLongA(HWND hWnd, int nIndex)
         {
             return (LONG)g_ddraw.wndproc;
         }
+    }
+
+    if (nIndex == GWL_WNDPROC && g_ddraw.ref)
+    {
+        WNDPROC proc = util_child_get_proc(hWnd);
+
+        if (proc)
+            return (LONG)proc;
     }
 
     return real_GetWindowLongA(hWnd, nIndex);
@@ -678,6 +643,8 @@ void HandleMessage(LPMSG lpMsg, HWND hWnd, UINT wMsgFilterMin, UINT wMsgFilterMa
 {
     if (lpMsg && g_ddraw.ref && g_ddraw.hwnd && g_ddraw.width)
     {
+        util_route_child_mouse(lpMsg, wRemoveMsg);
+
         if (!g_config.windowed || real_ScreenToClient(g_ddraw.hwnd, &lpMsg->pt))
         {
             int x = max(lpMsg->pt.x - util_mouse_x_adjust(), 0);

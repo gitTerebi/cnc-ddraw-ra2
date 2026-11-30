@@ -174,9 +174,6 @@ typedef struct CNCDDRAW
     void* last_freed_surface; /* Nox hack */
     BOOL child_window_exists;
     BOOL got_child_windows;
-    HWND input_child;
-    HWND input_child_next;
-    HWND input_pressed;
     DWORD last_set_window_pos_tick; /* WINE hack */
     DWORD last_msg_pull_tick;
     SPEEDLIMITER ticks_limiter;
